@@ -1,17 +1,15 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import { createContext, useState, useContext, useEffect } from 'react';
 
 const WeatherContext = createContext();
 
 const API_BASE_URL = 'https://6af4549955a1de7dcf03def9.mockapi.io/api/v1';
 
-// Універсальне витягнення назви міста з рядка або об'єкта будь-якої структури
 const getCityNameFromObj = (obj) => {
   if (!obj) return '';
   if (typeof obj === 'string') return obj;
   return obj.name || obj.cityName || obj.city || '';
 };
 
-// Нормалізація назви міста для порівняння ("Ужгород, UA" -> "ужгород")
 const cleanCityName = (cityInput) => {
   const name = getCityNameFromObj(cityInput);
   if (!name) return '';
@@ -37,10 +35,17 @@ export const WeatherProvider = ({ children }) => {
       try {
         setLoading(true);
 
+        const storedUsername = localStorage.getItem('username');
+        const storedEmail = localStorage.getItem('userEmail');
+
         const userRes = await fetch(`${API_BASE_URL}/users/1`);
         if (userRes.ok) {
           const userData = await userRes.json();
-          setUserProfile(userData);
+          setUserProfile({
+            ...userData,
+            username: storedUsername || userData.username || 'Користувач',
+            email: storedEmail || userData.email || '',
+          });
 
           if (userData.tempUnit) setTempUnitState(userData.tempUnit);
           if (userData.windUnit) setWindUnitState(userData.windUnit);
@@ -55,8 +60,8 @@ export const WeatherProvider = ({ children }) => {
           }
         } else if (userRes.status === 404) {
           const initialUser = {
-            username: 'dariia.lavriuk',
-            email: 'dariia@example.com',
+            username: storedUsername || 'Користувач',
+            email: storedEmail || '',
             tempUnit: 'C',
             windUnit: 'kmh',
             cityName: 'Ужгород',
@@ -161,7 +166,6 @@ export const WeatherProvider = ({ children }) => {
 
     const tempFav = { ...newFavObj, id: tempId };
 
-    // Фіксуємо місто в UI
     setFavoriteCities((prev) => [...prev, tempFav]);
 
     try {
@@ -171,18 +175,21 @@ export const WeatherProvider = ({ children }) => {
         body: JSON.stringify(newFavObj),
       });
 
-      if (res.ok) {
-        const savedFav = await res.json();
-        const normalizedSaved = {
-          ...savedFav,
-          name: savedFav.name || savedFav.cityName || targetName,
-        };
-        setFavoriteCities((prev) =>
-          prev.map((item) => (item.id === tempId ? normalizedSaved : item))
-        );
+      if (!res.ok) {
+        throw new Error(`HTTP error ${res.status}`);
       }
+
+      const savedFav = await res.json();
+      const normalizedSaved = {
+        ...savedFav,
+        name: savedFav.name || savedFav.cityName || targetName,
+      };
+      setFavoriteCities((prev) =>
+        prev.map((item) => (item.id === tempId ? normalizedSaved : item))
+      );
     } catch (err) {
       console.error('Помилка відправки в улюблені:', err);
+      setFavoriteCities((prev) => prev.filter((item) => item.id !== tempId));
     }
   };
 
@@ -194,18 +201,24 @@ export const WeatherProvider = ({ children }) => {
 
     const existing = favoriteCities.find((c) => cleanCityName(c) === target);
 
-    // Оптимістично видаляємо з UI
     setFavoriteCities((prev) =>
       prev.filter((item) => cleanCityName(item) !== target)
     );
 
     if (existing && existing.id) {
       try {
-        await fetch(`${API_BASE_URL}/favorites/${existing.id}`, {
+        const res = await fetch(`${API_BASE_URL}/favorites/${existing.id}`, {
           method: 'DELETE',
         });
+
+        if (!res.ok) {
+          throw new Error(`HTTP error ${res.status}`);
+        }
       } catch (err) {
         console.error('Помилка видалення з улюблених:', err);
+        setFavoriteCities((prev) =>
+          prev.some((c) => cleanCityName(c) === target) ? prev : [...prev, existing]
+        );
       }
     }
   };
@@ -303,4 +316,5 @@ export const WeatherProvider = ({ children }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useWeather = () => useContext(WeatherContext);

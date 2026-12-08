@@ -5,7 +5,8 @@ import { useWeather } from '../context/WeatherContext';
 import styles from './Home.module.css';
 
 function getDayName(dateString) {
-  const date = new Date(dateString);
+  if (!dateString) return '';
+  const date = new Date(`${dateString}T12:00:00`);
   const dayName = date.toLocaleDateString('uk-UA', { weekday: 'long' });
   return dayName.charAt(0).toUpperCase() + dayName.slice(1);
 }
@@ -16,6 +17,12 @@ function getWeatherInfo(code) {
   if ((code >= 50 && code <= 67) || (code >= 80 && code <= 82)) return { type: 'rain', text: 'Дощ' };
   if (code >= 71 && code <= 77) return { type: 'rain', text: 'Сніг' };
   return { type: 'cloud', text: 'Хмарно' };
+}
+
+function createPopup(text) {
+  const b = document.createElement('b');
+  b.textContent = text;
+  return b;
 }
 
 function WeatherIcon({ type }) {
@@ -88,7 +95,7 @@ function Sidebar() {
 }
 
 function WeatherPanel({ data, loading, error }) {
-  const { city, setCity, addFavorite, removeFavorite, isFavorite, tempUnit } = useWeather(); 
+  const { city, setCity, addFavorite, removeFavorite, isFavorite, tempUnit } = useWeather();
 
   const formatTemp = (celsius) => {
     if (tempUnit === 'F') return Math.round(celsius * 1.8 + 32);
@@ -97,37 +104,37 @@ function WeatherPanel({ data, loading, error }) {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [searchResults, setSearchResults] = useState([]);
-  const [isSearching, setIsSearching] = useState(false);
 
-  const searchCities = async (query) => {
-    if (!query) {
-      setSearchResults([]);
-      return;
-    }
-    
-    setIsSearching(true);
-    try {
-      const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=uk&format=json`);
-      const result = await response.json();
-      if (result.results) {
-        setSearchResults(result.results);
-      } else {
-        setSearchResults([]);
+  useEffect(() => {
+    if (searchTerm.trim().length <= 2) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(searchTerm)}&count=5&language=uk&format=json`,
+          { signal: controller.signal }
+        );
+        const result = await response.json();
+        setSearchResults(result.results || []);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.error('Помилка пошуку:', err);
+        }
       }
-    } catch (error) {
-      console.error('Помилка пошуку:', error);
-    } finally {
-      setIsSearching(false);
-    }
-  };
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchTerm]);
 
   const handleInputChange = (e) => {
     const value = e.target.value;
     setSearchTerm(value);
-    
-    if (value.length > 2) {
-      searchCities(value);
-    } else {
+
+    if (value.trim().length <= 2) {
       setSearchResults([]);
     }
   };
@@ -137,9 +144,9 @@ function WeatherPanel({ data, loading, error }) {
       name: selectedCity.name,
       country: selectedCity.country || '',
       lat: Number(selectedCity.latitude),
-      lon: Number(selectedCity.longitude)
+      lon: Number(selectedCity.longitude),
     });
-    
+
     setSearchTerm('');
     setSearchResults([]);
   };
@@ -148,7 +155,7 @@ function WeatherPanel({ data, loading, error }) {
     return (
       <div className={`${styles.panel} ${styles.leftPanel}`}>
         <p style={{ color: '#fff', textAlign: 'center', marginTop: '20px' }}>
-          Завантаження погоди для {city.name}... ⏳ 
+          Завантаження погоди для {city.name}... ⏳
         </p>
       </div>
     );
@@ -167,12 +174,12 @@ function WeatherPanel({ data, loading, error }) {
   const rawCurrentTemp = data.current_weather?.temperature != null
     ? data.current_weather.temperature
     : (data.daily?.temperature_2m_max?.[0] ?? data.temperature_2m_max?.[0] ?? 0);
-  
+
   const currentTemp = formatTemp(rawCurrentTemp);
 
-  const currentCode = data.current_weather?.weathercode 
-    ?? data.daily?.weathercode?.[0] 
-    ?? data.weathercode?.[0] 
+  const currentCode = data.current_weather?.weathercode
+    ?? data.daily?.weathercode?.[0]
+    ?? data.weathercode?.[0]
     ?? 0;
 
   const todayInfo = getWeatherInfo(currentCode);
@@ -198,14 +205,14 @@ function WeatherPanel({ data, loading, error }) {
         <svg className={styles.searchIcon} viewBox="0 0 24 24" fill="currentColor">
           <path d="M10.5 2a8.5 8.5 0 0 1 6.8 13.6l5.1 5.1-1.7 1.7-5.1-5.1A8.5 8.5 0 1 1 10.5 2zm0 2.4a6.1 6.1 0 1 0 0 12.2 6.1 6.1 0 0 0 0-12.2z" />
         </svg>
-        <input 
-          className={styles.searchInput} 
-          type="text" 
-          placeholder="Оберіть місто..." 
+        <input
+          className={styles.searchInput}
+          type="text"
+          placeholder="Оберіть місто..."
           value={searchTerm}
           onChange={handleInputChange}
         />
-        
+
         {searchResults.length > 0 && (
           <ul style={{
             position: 'absolute',
@@ -219,11 +226,11 @@ function WeatherPanel({ data, loading, error }) {
             padding: '8px 0',
             margin: '4px 0 0 0',
             zIndex: 10,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
+            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
           }}>
             {searchResults.map((result, index) => (
-              <li 
-                key={index}
+              <li
+                key={result.id ?? index}
                 onClick={() => handleSelectCity(result)}
                 style={{
                   padding: '10px 16px',
@@ -232,7 +239,7 @@ function WeatherPanel({ data, loading, error }) {
                   borderBottom: index !== searchResults.length - 1 ? '1px solid #333' : 'none',
                   fontSize: '14px',
                   display: 'flex',
-                  flexDirection: 'column'
+                  flexDirection: 'column',
                 }}
                 onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#2A2A2A'}
                 onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
@@ -251,25 +258,25 @@ function WeatherPanel({ data, loading, error }) {
         <WeatherIcon type={todayInfo.type} />
       </div>
       <div className={styles.bigTemp}>{currentTemp}°{tempUnit}</div>
-      
+
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '10px' }}>
-        <h2 className={styles.cityName} style={{ margin: 0, marginBottom: 0 }}>{city.name}</h2> 
-        <button 
-          onClick={toggleFavorite} 
-          style={{ 
-            background: 'none', 
-            border: 'none', 
-            cursor: 'pointer', 
+        <h2 className={styles.cityName} style={{ margin: 0, marginBottom: 0 }}>{city.name}</h2>
+        <button
+          onClick={toggleFavorite}
+          style={{
+            background: 'none',
+            border: 'none',
+            cursor: 'pointer',
             fontSize: '24px',
             padding: 0,
-            lineHeight: 1
+            lineHeight: 1,
           }}
           title={isFav ? 'Видалити з улюблених' : 'Додати в улюблені'}
         >
           {isFav ? '❤️' : '🤍'}
         </button>
       </div>
-      
+
       <p className={styles.condition}>{todayInfo.text}</p>
 
       <div className={styles.forecastBlock}>
@@ -309,16 +316,16 @@ function WeatherPanel({ data, loading, error }) {
 
 function StatsGrid({ data }) {
   const { windUnit } = useWeather();
-  
+
   const rawWindSpeed = data?.current_weather?.windspeed ?? 0;
-  
-  const windSpeed = windUnit === 'ms' 
-    ? (rawWindSpeed / 3.6).toFixed(1) 
+
+  const windSpeed = windUnit === 'ms'
+    ? (rawWindSpeed / 3.6).toFixed(1)
     : Math.round(rawWindSpeed);
-    
+
   const windLabel = windUnit === 'ms' ? 'м/с' : 'км/год';
 
-  const uvIndex = Number(data?.daily?.uv_index_max?.[0] ?? 0); 
+  const uvIndex = Number(data?.daily?.uv_index_max?.[0] ?? 0);
   const sunriseRaw = data?.daily?.sunrise?.[0];
   const sunsetRaw = data?.daily?.sunset?.[0];
 
@@ -365,17 +372,17 @@ function StatsGrid({ data }) {
         <div className={styles.uvBox}>
           <svg width="100" height="60" viewBox="0 0 100 60">
             <path d="M10 50 A 40 40 0 0 1 90 50" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="7" />
-            <path 
-              className={styles.uvArc} 
-              d="M10 50 A 40 40 0 0 1 90 50" 
-              fill="none" 
-              stroke="#3db8ff" 
+            <path
+              className={styles.uvArc}
+              d="M10 50 A 40 40 0 0 1 90 50"
+              fill="none"
+              stroke="#3db8ff"
               strokeWidth="7"
-              style={{ 
+              style={{
                 strokeDasharray: pathLength,
                 strokeDashoffset: dashOffset,
-                transition: 'stroke-dashoffset 1s ease-out' 
-              }} 
+                transition: 'stroke-dashoffset 1s ease-out',
+              }}
             />
           </svg>
           <div className={styles.uvNum}>{uvIndex}</div>
@@ -386,10 +393,10 @@ function StatsGrid({ data }) {
         <div className={styles.statLabel}>Схід та Захід Сонця</div>
         <div className={styles.sunPath} style={{ position: 'relative' }}>
           <img className={styles.sunIcon} src="https://img.icons8.com/fluency/48/sun--v1.png" alt="схід сонця" />
-          
-          <div 
-            className={styles.sunNode} 
-            style={{ 
+
+          <div
+            className={styles.sunNode}
+            style={{
               position: 'absolute',
               left: `calc(${sunPosition}% - 6px)`,
               transition: 'left 1s ease-out',
@@ -399,7 +406,7 @@ function StatsGrid({ data }) {
               borderRadius: '50%',
               top: '50%',
               transform: 'translateY(-50%)',
-              boxShadow: '0 0 10px #ffb83d'
+              boxShadow: '0 0 10px #ffb83d',
             }}
           ></div>
 
@@ -416,6 +423,7 @@ function WeatherMap() {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
+  const initialCityRef = useRef(city);
 
   useEffect(() => {
     if (!document.getElementById('leaflet-css')) {
@@ -426,21 +434,13 @@ function WeatherMap() {
       document.head.appendChild(link);
     }
 
-    if (!window.L) {
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.onload = initMap;
-      document.head.appendChild(script);
-    } else {
-      initMap();
-    }
-
     function initMap() {
-      if (!mapContainerRef.current || mapInstanceRef.current) return;
+      if (!mapContainerRef.current || mapInstanceRef.current || !window.L) return;
       const L = window.L;
+      const { lat: initLat, lon: initLon, name: initName } = initialCityRef.current;
 
-      const lat = Number(city.lat) || 48.62;
-      const lon = Number(city.lon) || 22.28;
+      const lat = Number(initLat) || 48.62;
+      const lon = Number(initLon) || 22.28;
 
       const map = L.map(mapContainerRef.current, {
         center: [lat, lon],
@@ -453,7 +453,7 @@ function WeatherMap() {
       }).addTo(map);
 
       const marker = L.marker([lat, lon]).addTo(map);
-      marker.bindPopup(`<b>${city.name}</b>`).openPopup();
+      marker.bindPopup(createPopup(initName)).openPopup();
 
       markerRef.current = marker;
       mapInstanceRef.current = map;
@@ -487,13 +487,27 @@ function WeatherMap() {
       });
     }
 
+    let script = document.getElementById('leaflet-js');
+    if (window.L) {
+      initMap();
+    } else {
+      if (!script) {
+        script = document.createElement('script');
+        script.id = 'leaflet-js';
+        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', initMap);
+    }
+
     return () => {
+      if (script) script.removeEventListener('load', initMap);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
     };
-  }, []);
+  }, [setCity]);
 
   useEffect(() => {
     if (mapInstanceRef.current && window.L) {
@@ -504,7 +518,7 @@ function WeatherMap() {
 
       if (markerRef.current) {
         markerRef.current.setLatLng([lat, lon]);
-        markerRef.current.bindPopup(`<b>${city.name}</b>`).openPopup();
+        markerRef.current.bindPopup(createPopup(city.name)).openPopup();
       }
     }
   }, [city]);

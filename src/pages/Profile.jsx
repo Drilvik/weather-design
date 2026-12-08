@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useFetchWeather } from '../hooks/useFetchWeather';
 import { useAuth } from '../hooks/useAuth';
@@ -290,14 +290,15 @@ function ProfileHeader() {
   const { favoriteCities, userProfile, updateAvatar } = useWeather();
   const fileInputRef = useRef(null);
 
-  const username = userProfile?.username || localStorage.getItem('username') || 'dariia.lavriuk';
+  const username = localStorage.getItem('username') || userProfile?.username || 'Користувач';
   const badge = userProfile?.badge || localStorage.getItem('userBadge') || '★ Premium';
-  const email = userProfile?.email || 'dariia@example.com';
+  const email = localStorage.getItem('userEmail') || userProfile?.email || 'Email не вказано';
   const location = userProfile?.location || 'Ужгород, Україна';
   const joinedYear = userProfile?.joinedYear || '2026';
 
   const initials = username
     .split(' ')
+    .filter(Boolean)
     .map((word) => word[0])
     .join('')
     .substring(0, 2)
@@ -569,6 +570,7 @@ export default function Profile() {
   const navigate = useNavigate();
 
   const handleLogout = () => {
+    localStorage.removeItem('userEmail');
     logout();
     navigate('/');
   };

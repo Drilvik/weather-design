@@ -7,17 +7,21 @@ export const useAuth = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   const login = async (username, password) => {
+    if (!username?.trim() || !password?.trim()) {
+      return false;
+    }
+
     setIsLoading(true);
-    
+
     return new Promise((resolve) => {
       setTimeout(() => {
         localStorage.setItem('isAuth', 'true');
         localStorage.setItem('username', username);
-        localStorage.setItem('userBadge', 'Premium'); 
-        
+        localStorage.setItem('userBadge', 'Premium');
+
         setIsAuthenticated(true);
         setIsLoading(false);
-        resolve(true); 
+        resolve(true);
       }, 1000);
     });
   };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetchWeather } from '../hooks/useFetchWeather';
 import { useWeather } from '../context/WeatherContext';
@@ -293,6 +293,7 @@ function WeatherPanel({ data, loading, error }) {
 
 function MonthlyForecast({ data, loading, error }) {
   const { city, tempUnit } = useWeather();
+  const [now] = useState(() => Date.now());
 
   const formatTemp = (celsius) => {
     if (tempUnit === 'F') return Math.round(celsius * 1.8 + 32);
@@ -359,8 +360,8 @@ function MonthlyForecast({ data, loading, error }) {
   const rainDays = monthDays.filter((d) => d.icon === 'rain').length;
   const sunDays = monthDays.filter((d) => d.icon === 'sun').length;
 
-  const startDate = new Date(times[0] || Date.now());
-  const endDate = new Date(times[times.length - 1] || Date.now());
+  const startDate = new Date(times[0] || now);
+  const endDate = new Date(times[times.length - 1] || now);
   
   const cityNameFull = `${city.name}${city.country ? `, ${city.country}` : ''}`;
   const subtitle = `${startDate.toLocaleDateString('uk-UA', {
