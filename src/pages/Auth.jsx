@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import styles from './Auth.module.css';
 
@@ -24,42 +24,55 @@ const EyeOffIcon = () => (
   </svg>
 );
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLogin, setIsLogin] = useState(true);
+  const [error, setError] = useState('');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   const { login, register, isLoading } = useAuth();
+  const navigate = useNavigate();
+
+  const handleModeSwitch = (loginMode) => {
+    setIsLogin(loginMode);
+    setError('');
+  };
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    setError('');
 
-    if (!isLogin && name.trim() === '') {
-      alert("Будь ласка, введіть ваше ім'я!");
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+
+    if (!isLogin && trimmedName.length < 2) {
+      setError('Будь ласка, введіть ваше ім’я (мінімум 2 символи)');
       return;
     }
 
-
-    if (!email.includes('@')) {
-      alert('Будь ласка, введіть коректний email (має містити @)!');
+    if (!EMAIL_REGEX.test(trimmedEmail)) {
+      setError('Будь ласка, введіть коректний email');
       return;
     }
 
     if (password.length < 8) {
-      alert('Пароль має містити щонайменше 8 символів!');
+      setError('Пароль має містити щонайменше 8 символів');
       return;
     }
 
-    const success = isLogin
-      ? await login(email.trim(), password)
-      : await register(name.trim(), email.trim(), password);
+    const result = isLogin
+      ? await login(trimmedEmail, password)
+      : await register(trimmedName, trimmedEmail, password);
 
-    if (success) {
-      
-      window.location.href = '/home';
+    if (result.ok) {
+      navigate('/home');
+    } else {
+      setError(result.message || 'Не вдалося виконати вхід');
     }
   };
 
@@ -78,7 +91,7 @@ export default function AuthPage() {
             : 'Кілька секунд — і твій прогноз завжди під рукою'}
         </p>
 
-        <form onSubmit={handleAuthSubmit}>
+        <form onSubmit={handleAuthSubmit} noValidate>
           {!isLogin && (
             <div className={styles.field}>
               <label className={styles.label} htmlFor="auth-name">Ім'я</label>
@@ -89,7 +102,10 @@ export default function AuthPage() {
                   type="text"
                   placeholder="Марія Ковальчук"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError('');
+                  }}
                 />
               </div>
             </div>
@@ -104,7 +120,10 @@ export default function AuthPage() {
                 type="email"
                 placeholder="maria@gmail.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError('');
+                }}
               />
             </div>
           </div>
@@ -118,12 +137,16 @@ export default function AuthPage() {
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError('');
+                }}
               />
               <button
                 type="button"
                 className={styles.eyeButton}
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Приховати пароль' : 'Показати пароль'}
               >
                 {showPassword ? <EyeOffIcon /> : <EyeIcon />}
               </button>
@@ -136,18 +159,16 @@ export default function AuthPage() {
             </div>
           )}
 
+          {error && (
+            <p className={styles.errorMessage} role="alert">
+              {error}
+            </p>
+          )}
+
           <button
             type="submit"
             className={styles.btnPrimary}
             disabled={isLoading}
-            style={{
-              width: '100%',
-              display: 'block',
-              textAlign: 'center',
-              cursor: isLoading ? 'wait' : 'pointer',
-              border: 'none',
-              opacity: isLoading ? 0.7 : 1,
-            }}
           >
             {isLoading ? 'Зачекайте...' : isLogin ? 'Увійти' : 'Зареєструватися'}
           </button>
@@ -158,7 +179,7 @@ export default function AuthPage() {
         <button
           type="button"
           className={styles.btnSocial}
-          onClick={() => alert('Вхід через Google тимчасово недоступний')}
+          onClick={() => setError('Вхід через Google тимчасово недоступний')}
         >
           <span className={styles.googleIcon}>G</span>
           Продовжити з Google
@@ -171,7 +192,7 @@ export default function AuthPage() {
               <button
                 type="button"
                 className={styles.switchLink}
-                onClick={() => setIsLogin(false)}
+                onClick={() => handleModeSwitch(false)}
                 style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0 }}
               >
                 Зареєструватися
@@ -183,7 +204,7 @@ export default function AuthPage() {
               <button
                 type="button"
                 className={styles.switchLink}
-                onClick={() => setIsLogin(true)}
+                onClick={() => handleModeSwitch(true)}
                 style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0 }}
               >
                 Увійти
