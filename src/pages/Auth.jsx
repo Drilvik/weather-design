@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
 import styles from './Auth.module.css';
 
 const CloudLogoIcon = () => (
@@ -25,25 +26,43 @@ const EyeOffIcon = () => (
 
 export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
-  const [isLogin, setIsLogin] = useState(true); 
+  const [isLogin, setIsLogin] = useState(true);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const handleAuthSubmit = (e) => {
+  const { login, isLoading } = useAuth();
+  const navigate = useNavigate();
+
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
 
     if (!isLogin && name.trim() === '') {
       alert('Будь ласка, введіть ваше ім\'я!');
       return;
     }
-    if (email.trim() === '' || password.trim() === '') {
-      alert('Будь ласка, заповніть email та пароль!');
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email.trim())) {
+      alert('Будь ласка, введіть коректний email (наприклад, user@gmail.com)!');
       return;
     }
 
-    alert('Авторизація тимчасово недоступна');
+    if (password.length < 8) {
+      alert('Пароль має мітити щонайменше 8 символів!');
+      return;
+    }
+
+    const trimmedEmail = email.trim();
+    const usernameToSave = isLogin ? trimmedEmail.split('@')[0] : name.trim();
+    localStorage.setItem('userEmail', trimmedEmail);
+
+    const success = await login(usernameToSave, password);
+
+    if (success) {
+      navigate('/home');
+    }
   };
 
   return (
@@ -66,11 +85,11 @@ export default function AuthPage() {
             <div className={styles.field}>
               <label className={styles.label} htmlFor="auth-name">Ім'я</label>
               <div className={styles.inputBox}>
-                <input 
-                  id="auth-name" 
-                  className={styles.input} 
-                  type="text" 
-                  placeholder="Марія Ковальчук" 
+                <input
+                  id="auth-name"
+                  className={styles.input}
+                  type="text"
+                  placeholder="Марія Ковальчук"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -81,11 +100,11 @@ export default function AuthPage() {
           <div className={styles.field}>
             <label className={styles.label} htmlFor="auth-email">Email</label>
             <div className={styles.inputBox}>
-              <input 
-                id="auth-email" 
-                className={styles.input} 
-                type="email" 
-                placeholder="maria@gmail.com" 
+              <input
+                id="auth-email"
+                className={styles.input}
+                type="email"
+                placeholder="maria@gmail.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -115,12 +134,20 @@ export default function AuthPage() {
             </div>
           )}
 
-          <button 
-            type="submit" 
-            className={styles.btnPrimary} 
-            style={{ width: '100%', display: 'block', textAlign: 'center', cursor: 'pointer', border: 'none' }}
+          <button
+            type="submit"
+            className={styles.btnPrimary}
+            disabled={isLoading}
+            style={{
+              width: '100%',
+              display: 'block',
+              textAlign: 'center',
+              cursor: isLoading ? 'wait' : 'pointer',
+              border: 'none',
+              opacity: isLoading ? 0.7 : 1,
+            }}
           >
-            {isLogin ? 'Увійти' : 'Зареєструватися'}
+            {isLoading ? 'Зачекайте...' : (isLogin ? 'Увійти' : 'Зареєструватися')}
           </button>
         </form>
 

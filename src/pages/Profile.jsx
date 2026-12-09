@@ -1,22 +1,20 @@
-import { Link } from 'react-router-dom';
+import { useState, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useFetchWeather } from '../hooks/useFetchWeather';
+import { useAuth } from '../hooks/useAuth';
+import { useWeather } from '../context/WeatherContext';
 import styles from './Profile.module.css';
 
-const forecastList = [
-  { day: 'Вівторок', min: 2, max: 5, icon: 'rain' },
-  { day: 'Середа', min: 1, max: 4, icon: 'cloud' },
-  { day: 'Четвер', min: 1, max: 3, icon: 'cloud' },
-  { day: 'П\'ятниця', min: 0, max: 3, icon: 'cloud' },
-  { day: 'Субота', min: -1, max: 2, icon: 'cloud' },
-  { day: 'Неділя', min: -2, max: 2, icon: 'sun' },
-  { day: 'Понеділок', min: 0, max: 4, icon: 'cloud' },
-];
-
-const favoriteCities = [
-  { name: 'Ужгород', condition: 'Переважно хмарно', temp: '4°C', icon: 'cloud' },
-  { name: 'Терново', condition: 'Туманно', temp: '2°C', icon: 'cloud' },
-  { name: 'Київ', condition: 'Мокрий сніг', temp: '1°C', icon: 'rain' },
-  { name: 'Плзень, Чехія', condition: 'Ясно', temp: '3°C', icon: 'sun' },
-];
+function getWeatherInfo(code) {
+  if (code === 0) return { condition: 'Ясно', icon: 'sun' };
+  if ([51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99].includes(code)) {
+    return { condition: 'Дощ', icon: 'rain' };
+  }
+  if ([71, 73, 75, 77, 85, 86].includes(code)) {
+    return { condition: 'Мокрий сніг', icon: 'rain' };
+  }
+  return { condition: 'Переважно хмарно', icon: 'cloud' };
+}
 
 function WeatherIcon({ type }) {
   if (type === 'rain') {
@@ -57,12 +55,6 @@ function Sidebar() {
         </svg>
       </Link>
 
-      <Link to="/map" className={styles.navLink}>
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 1.5a5.5 5.5 0 0 0-5.5 5.5c0 3.7 5.5 9 5.5 9s5.5-5.3 5.5-9A5.5 5.5 0 0 0 12 1.5zm0 3.3a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z" />
-        </svg>
-      </Link>
-
       <Link to="/forecast" className={styles.navLink}>
         <svg viewBox="0 0 24 24" fill="currentColor">
           <path d="M7 1.5v2H5A2.5 2.5 0 0 0 2.5 6v13A2.5 2.5 0 0 0 5 21.5h14a2.5 2.5 0 0 0 2.5-2.5V6A2.5 2.5 0 0 0 19 3.5h-2v-2h-2v2H9v-2zM4.5 9h15v10a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z" />
@@ -75,55 +67,216 @@ function Sidebar() {
             <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 4.3a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4zM6.2 18.2c.8-2.6 3.2-4 5.8-4s5 1.4 5.8 4a8 8 0 0 1-11.6 0z" />
           </svg>
         </Link>
-
-        <Link to="/settings" className={styles.navLink}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="3.2" />
-            <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" />
-          </svg>
-        </Link>
       </div>
     </aside>
   );
 }
 
 function WeatherPanel() {
+  const { city, setCity, isFavorite, addFavorite, removeFavorite, tempUnit } = useWeather();
+  const { data, loading, error } = useFetchWeather(7);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+
+  const formatTemp = (celsius) => {
+    if (tempUnit === 'F') return Math.round(celsius * 1.8 + 32);
+    return Math.round(celsius);
+  };
+
+  const searchCities = async (query) => {
+    if (!query) {
+      setSearchResults([]);
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=uk&format=json`
+      );
+      const result = await response.json();
+      if (result.results) {
+        setSearchResults(result.results);
+      } else {
+        setSearchResults([]);
+      }
+    } catch (err) {
+      console.error('Помилка пошуку:', err);
+    }
+  };
+
+  const handleInputChange = (e) => {
+    const value = e.target.value;
+    setSearchTerm(value);
+
+    if (value.length > 2) {
+      searchCities(value);
+    } else {
+      setSearchResults([]);
+    }
+  };
+
+  const handleSelectCity = (selectedCity) => {
+    setCity({
+      name: selectedCity.name,
+      country: selectedCity.country || '',
+      lat: Number(selectedCity.latitude),
+      lon: Number(selectedCity.longitude),
+    });
+
+    setSearchTerm('');
+    setSearchResults([]);
+  };
+
+  const isFavoriteCity = isFavorite(city.name);
+
+  const handleToggleFavorite = () => {
+    if (isFavoriteCity) {
+      removeFavorite(city.name);
+    } else {
+      addFavorite(city);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className={`${styles.panel} ${styles.leftPanel}`}>
+        <p style={{ textAlign: 'center', color: '#aaa', marginTop: '50px' }}>
+          Завантаження погоди...
+        </p>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className={`${styles.panel} ${styles.leftPanel}`}>
+        <p style={{ textAlign: 'center', color: '#ff6b6b', marginTop: '50px' }}>
+          Помилка завантаження
+        </p>
+      </div>
+    );
+  }
+
+  const currentTemp = formatTemp(data.current_weather?.temperature ?? 0);
+  const currentInfo = getWeatherInfo(data.current_weather?.weathercode ?? 3);
+
+  const dailyForecast = (data.daily?.time || []).map((timeStr, i) => {
+    const dateObj = new Date(timeStr);
+    const rawDay = dateObj.toLocaleDateString('uk-UA', { weekday: 'long' });
+    const day = rawDay.charAt(0).toUpperCase() + rawDay.slice(1);
+
+    const min = formatTemp(data.daily?.temperature_2m_min?.[i] ?? 0);
+    const max = formatTemp(data.daily?.temperature_2m_max?.[i] ?? 0);
+    const icon = getWeatherInfo(data.daily?.weathercode?.[i] ?? 3).icon;
+
+    return { day, min, max, icon };
+  });
+
   return (
     <div className={`${styles.panel} ${styles.leftPanel}`}>
-      <div className={styles.searchBox}>
+      <div className={styles.searchBox} style={{ position: 'relative' }}>
         <svg className={styles.searchIcon} viewBox="0 0 24 24" fill="currentColor">
           <path d="M10.5 2a8.5 8.5 0 0 1 6.8 13.6l5.1 5.1-1.7 1.7-5.1-5.1A8.5 8.5 0 1 1 10.5 2zm0 2.4a6.1 6.1 0 1 0 0 12.2 6.1 6.1 0 0 0 0-12.2z" />
         </svg>
-        <input className={styles.searchInput} type="text" placeholder="Оберіть місто..." />
+        <input 
+          className={styles.searchInput} 
+          type="text" 
+          placeholder="Оберіть місто..." 
+          value={searchTerm}
+          onChange={handleInputChange}
+        />
+
+        {searchResults.length > 0 && (
+          <ul style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            backgroundColor: '#1E1E1E',
+            border: '1px solid #333',
+            borderRadius: '12px',
+            listStyle: 'none',
+            padding: '8px 0',
+            margin: '4px 0 0 0',
+            zIndex: 10,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
+          }}>
+            {searchResults.map((result, index) => (
+              <li 
+                key={index}
+                onClick={() => handleSelectCity(result)}
+                style={{
+                  padding: '10px 16px',
+                  cursor: 'pointer',
+                  color: '#fff',
+                  borderBottom: index !== searchResults.length - 1 ? '1px solid #333' : 'none',
+                  fontSize: '14px',
+                  display: 'flex',
+                  flexDirection: 'column'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#2A2A2A'}
+                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+              >
+                <span>{result.name}</span>
+                <span style={{ fontSize: '11px', color: '#888' }}>
+                  {result.admin1 ? `${result.admin1}, ` : ''}{result.country}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className={styles.mainIcon}>
-        <WeatherIcon type="cloud" />
+        <WeatherIcon type={currentInfo.icon} />
       </div>
-      <div className={styles.bigTemp}>4°C</div>
-      <h2 className={styles.cityName}>Ужгород, UA</h2>
-      <p className={styles.condition}>Переважно хмарно</p>
+      <div className={styles.bigTemp}>{currentTemp}°{tempUnit}</div>
+      
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+        <h2 className={styles.cityName}>
+          {city.name}
+        </h2>
+        <button
+          onClick={handleToggleFavorite}
+          style={{
+            background: 'none',
+            border: 'none',
+            cursor: 'pointer',
+            padding: 0,
+            display: 'flex',
+            alignItems: 'center'
+          }}
+          title={isFavoriteCity ? 'Видалити з улюблених' : 'Додати до улюблених'}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="24"
+            height="24"
+            stroke={isFavoriteCity ? '#ff4757' : '#fff'}
+            fill={isFavoriteCity ? '#ff4757' : 'none'}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+          </svg>
+        </button>
+      </div>
+
+      <p className={styles.condition}>{currentInfo.condition}</p>
 
       <div className={styles.forecastBlock}>
         <h4 className={styles.forecastTitle}>Прогноз на 7 днів</h4>
-
-        {/* Блок з усім списком днів, де вміщається 3 дні й приховано сірий повзунок */}
-        <div
-          style={{
-            maxHeight: '165px',
-            overflowY: 'auto',
-            scrollbarWidth: 'none',
-            msOverflowStyle: 'none',
-          }}
-        >
-          {forecastList.map((item) => (
-            <div key={item.day} className={styles.forecastItem}>
+        <div style={{ maxHeight: '165px', overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+          {dailyForecast.map((item, index) => (
+            <div key={`${item.day}-${index}`} className={styles.forecastItem}>
               <span className={styles.dayName}>{item.day}</span>
               <div className={styles.iconBox}>
                 <WeatherIcon type={item.icon} />
               </div>
               <span className={styles.tempRange}>
-                {item.min}°C / {item.max}°C
+                {item.min}°{tempUnit} / {item.max}°{tempUnit}
               </span>
             </div>
           ))}
@@ -134,10 +287,67 @@ function WeatherPanel() {
 }
 
 function ProfileHeader() {
+  const { favoriteCities, userProfile, updateAvatar } = useWeather();
+  const fileInputRef = useRef(null);
+
+  const username = localStorage.getItem('username') || userProfile?.username || 'Користувач';
+  const badge = userProfile?.badge || localStorage.getItem('userBadge') || '★ Premium';
+  const email = localStorage.getItem('userEmail') || userProfile?.email || 'Email не вказано';
+  const location = userProfile?.location || 'Ужгород, Україна';
+  const joinedYear = userProfile?.joinedYear || '2026';
+
+  const initials = username
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word[0])
+    .join('')
+    .substring(0, 2)
+    .toUpperCase();
+
+  const handleAvatarClick = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 1024 * 1024) {
+        alert('Файл занадто великий. Будь ласка, оберіть зображення розміром до 1MB.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        updateAvatar(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   return (
     <div className={`${styles.panel} ${styles.profileHeader}`}>
-      <div className={styles.avatarWrap}>
-        <div className={styles.avatar}>МК</div>
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        accept="image/*"
+        style={{ display: 'none' }}
+      />
+      <div 
+        className={styles.avatarWrap} 
+        onClick={handleAvatarClick} 
+        style={{ cursor: 'pointer', overflow: 'hidden' }}
+      >
+        {userProfile?.avatar ? (
+          <img
+            src={userProfile.avatar}
+            alt="Avatar"
+            style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
+          />
+        ) : (
+          <div className={styles.avatar}>{initials}</div>
+        )}
         <div className={styles.avatarEdit}>
           <svg viewBox="0 0 24 24" fill="#000">
             <path d="M4 16.5V20h3.5L18 9.5 14.5 6zM19.7 7.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0L14.9 5.6l3.5 3.5z" />
@@ -146,21 +356,21 @@ function ProfileHeader() {
       </div>
 
       <div className={styles.profileInfo}>
-        <h2 className={styles.profileName}>Марія Ковальчук</h2>
-        <p className={styles.profileEmail}>maria.kovalchuk@gmail.com</p>
-        <p className={styles.profileMeta}>Ужгород, Україна · З нами з березня 2025</p>
+        <h2 className={styles.profileName}>{username}</h2>
+        <p className={styles.profileEmail}>{email}</p>
+        <p className={styles.profileMeta}>{location} · З нами з {joinedYear}</p>
         <div className={styles.badge}>
           <svg viewBox="0 0 24 24">
             <path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z" />
           </svg>
-          Weathry Premium
+          {badge}
         </div>
       </div>
 
       <div className={styles.profileSide}>
         <div className={styles.statsRow}>
           <div className={styles.statCard}>
-            <b>5</b>
+            <b>{favoriteCities.length}</b>
             <span>Збережених міст</span>
           </div>
           <div className={styles.statCard}>
@@ -171,7 +381,9 @@ function ProfileHeader() {
 
         <div className={styles.headerButtons}>
           <button className={styles.btnPrimary}>Редагувати профіль</button>
-          <button className={styles.btnDark}>Змінити аватар</button>
+          <button className={styles.btnDark} onClick={handleAvatarClick}>
+            Змінити аватар
+          </button>
         </div>
       </div>
     </div>
@@ -179,113 +391,201 @@ function ProfileHeader() {
 }
 
 function FavoriteCities() {
+  const { favoriteCities, removeFavorite, setCity } = useWeather();
+
   return (
     <div className={styles.panel}>
       <h4 className={styles.cardTitle}>Улюблені міста</h4>
-
-      {favoriteCities.map((city) => (
-        <div key={city.name} className={styles.favItem}>
-          <WeatherIcon type={city.icon} />
-          <div className={styles.favName}>
-            <b>{city.name}</b>
-            <span>{city.condition}</span>
-          </div>
-          <span className={styles.favTemp}>{city.temp}</span>
+      
+      {favoriteCities.length === 0 ? (
+        <p style={{ color: '#aaa', fontSize: '14px', marginTop: '10px' }}>
+          Список улюблених міст порожній.
+        </p>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '15px' }}>
+          {favoriteCities.map((favCity, index) => (
+            <div 
+              key={favCity.id || `${favCity.name}-${index}`} 
+              className={styles.favItem}
+              onClick={() => setCity({
+                name: favCity.name,
+                country: favCity.country || '',
+                lat: Number(favCity.lat),
+                lon: Number(favCity.lon)
+              })}
+              style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                <div style={{ width: '24px', height: '24px' }}>
+                  <WeatherIcon type="sun" />
+                </div>
+                <div className={styles.favName}>
+                  <b style={{ fontSize: '16px' }}>{favCity.name}</b>
+                  <span style={{ fontSize: '12px', color: '#aaa', marginLeft: '6px' }}>
+                    {favCity.country || ''}
+                  </span>
+                </div>
+              </div>
+              
+              <button 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeFavorite(favCity.name);
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#ff6b6b',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  padding: '5px'
+                }}
+                title="Видалити зі списку"
+              >
+                ❌
+              </button>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }
 
 function NotificationsCard() {
+  const { userProfile, toggleNotification } = useWeather();
+
+  const notifRain = userProfile?.notifRain ?? true;
+  const notifWind = userProfile?.notifWind ?? true;
+  const notifMorning = userProfile?.notifMorning ?? true;
+  const notifUv = userProfile?.notifUv ?? false;
+
   return (
     <div className={styles.panel}>
       <h4 className={styles.cardTitle}>Сповіщення</h4>
-
-      <div className={styles.toggleRow}>
+      <div 
+        className={styles.toggleRow} 
+        onClick={() => toggleNotification('notifRain', notifRain)}
+        style={{ cursor: 'pointer' }}
+      >
         <div className={styles.toggleText}>
           <b>Дощ і мокрий сніг</b>
           <span>За годину до початку</span>
         </div>
-        <div className={`${styles.switch} ${styles.switchOn}`}></div>
+        <div className={`${styles.switch} ${notifRain ? styles.switchOn : ''}`}></div>
       </div>
-
-      <div className={styles.toggleRow}>
+      <div 
+        className={styles.toggleRow} 
+        onClick={() => toggleNotification('notifWind', notifWind)}
+        style={{ cursor: 'pointer' }}
+      >
         <div className={styles.toggleText}>
           <b>Сильний вітер</b>
           <span>Від 15 км/год</span>
         </div>
-        <div className={`${styles.switch} ${styles.switchOn}`}></div>
+        <div className={`${styles.switch} ${notifWind ? styles.switchOn : ''}`}></div>
       </div>
-
-      <div className={styles.toggleRow}>
+      <div 
+        className={styles.toggleRow} 
+        onClick={() => toggleNotification('notifMorning', notifMorning)}
+        style={{ cursor: 'pointer' }}
+      >
         <div className={styles.toggleText}>
           <b>Ранковий прогноз</b>
           <span>Щодня о 07:30</span>
         </div>
-        <div className={`${styles.switch} ${styles.switchOn}`}></div>
+        <div className={`${styles.switch} ${notifMorning ? styles.switchOn : ''}`}></div>
       </div>
-
-      <div className={styles.toggleRow}>
+      <div 
+        className={styles.toggleRow} 
+        onClick={() => toggleNotification('notifUv', notifUv)}
+        style={{ cursor: 'pointer' }}
+      >
         <div className={styles.toggleText}>
           <b>Високий УФ індекс</b>
           <span>Від 6 і вище</span>
         </div>
-        <div className={styles.switch}></div>
+        <div className={`${styles.switch} ${notifUv ? styles.switchOn : ''}`}></div>
       </div>
     </div>
   );
 }
 
-function SettingsCard() {
+function SettingsCard({ handleLogout }) {
+  const { tempUnit, setTempUnit, windUnit, setWindUnit } = useWeather();
+
   return (
     <div className={`${styles.panel} ${styles.settingsCard}`}>
       <h4 className={styles.cardTitle}>Налаштування</h4>
-
       <div className={styles.settingGroup}>
         <span className={styles.settingLabel}>Температура</span>
         <div className={styles.segmented}>
-          <button className={`${styles.segmentBtn} ${styles.segmentOn}`}>°C</button>
-          <button className={styles.segmentBtn}>°F</button>
+          <button 
+            className={`${styles.segmentBtn} ${tempUnit === 'C' ? styles.segmentOn : ''}`}
+            onClick={() => setTempUnit('C')}
+          >
+            °C
+          </button>
+          <button 
+            className={`${styles.segmentBtn} ${tempUnit === 'F' ? styles.segmentOn : ''}`}
+            onClick={() => setTempUnit('F')}
+          >
+            °F
+          </button>
         </div>
       </div>
-
       <div className={styles.settingGroup}>
         <span className={styles.settingLabel}>Швидкість вітру</span>
         <div className={styles.segmented}>
-          <button className={`${styles.segmentBtn} ${styles.segmentOn}`}>км/год</button>
-          <button className={styles.segmentBtn}>м/с</button>
+          <button 
+            className={`${styles.segmentBtn} ${windUnit === 'kmh' ? styles.segmentOn : ''}`}
+            onClick={() => setWindUnit('kmh')}
+          >
+            км/год
+          </button>
+          <button 
+            className={`${styles.segmentBtn} ${windUnit === 'ms' ? styles.segmentOn : ''}`}
+            onClick={() => setWindUnit('ms')}
+          >
+            м/с
+          </button>
         </div>
       </div>
-
       <div className={styles.settingGroup}>
         <span className={styles.settingLabel}>Мова</span>
         <div className={styles.select}>Українська</div>
       </div>
-
       <div className={styles.settingsFooter}>
         <button className={styles.btnFooter}>Змінити пароль</button>
-        <button className={`${styles.btnFooter} ${styles.btnFooterDanger}`}>Вийти</button>
+        <button className={`${styles.btnFooter} ${styles.btnFooterDanger}`} onClick={handleLogout}>
+          Вийти
+        </button>
       </div>
     </div>
   );
 }
 
 export default function Profile() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    localStorage.removeItem('userEmail');
+    logout();
+    navigate('/');
+  };
+
   return (
     <div className={styles.page}>
       <Sidebar />
-
       <main className={styles.main}>
         <WeatherPanel />
-
         <div className={styles.rightSide}>
           <ProfileHeader />
-
           <div className={styles.cardsGrid}>
             <FavoriteCities />
             <NotificationsCard />
-            <SettingsCard />
+            <SettingsCard handleLogout={handleLogout} />
           </div>
         </div>
       </main>
