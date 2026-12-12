@@ -1,12 +1,19 @@
 import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '../context/AuthContext';
 import AuthPage from './Auth';
 
 describe('AuthPage Component', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   const mountAuth = () => {
     cy.mount(
-      <MemoryRouter>
-        <AuthPage />
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <AuthPage />
+        </MemoryRouter>
+      </AuthProvider>,
     );
   };
 
@@ -41,32 +48,29 @@ describe('AuthPage Component', () => {
     cy.get('#auth-name').should('not.exist');
   });
 
-  it('перевіряє валідацію полів та показує alert-повідомлення', () => {
+  it('перевіряє валідацію полів та показує повідомлення про помилки', () => {
     mountAuth();
-    const alertStub = cy.stub().as('alert');
-    cy.on('window:alert', alertStub);
 
     // Кнопка Google
     cy.contains('Продовжити з Google').click();
-    cy.get('@alert').should('have.been.calledWith', 'Вхід через Google тимчасово недоступний');
+    cy.get('[role="alert"]').should('contain', 'Вхід через Google тимчасово недоступний');
 
     // Режим реєстрації: порожнє ім'я
     cy.contains('button', 'Зареєструватися').click();
-    cy.get('form').invoke('attr', 'novalidate', true);
     cy.get('button[type="submit"]').click();
-    cy.get('@alert').should('have.been.calledWith', "Будь ласка, введіть ваше ім'я!");
+    cy.get('[role="alert"]').should('contain', 'Будь ласка, введіть ваше ім’я (мінімум 2 символи)');
 
     // Некоректний email
     cy.get('#auth-name').type('Дарія');
     cy.get('#auth-email').type('invalid-email');
     cy.get('button[type="submit"]').click();
-    cy.get('@alert').should('have.been.calledWith', 'Будь ласка, введіть коректний email (має містити @)!');
+    cy.get('[role="alert"]').should('contain', 'Будь ласка, введіть коректний email');
 
     // Занадто короткий пароль
     cy.get('#auth-email').clear().type('test@gmail.com');
     cy.get('#auth-password').type('12345');
     cy.get('button[type="submit"]').click();
-    cy.get('@alert').should('have.been.calledWith', 'Пароль має містити щонайменше 8 символів!');
+    cy.get('[role="alert"]').should('contain', 'Пароль має містити щонайменше 8 символів');
   });
 
   it('відправляє запит на вхід при валідних даних', () => {
@@ -76,12 +80,12 @@ describe('AuthPage Component', () => {
     }).as('loginReq');
 
     mountAuth();
-    cy.on('window:alert', cy.stub());
 
     cy.get('#auth-email').type('test@gmail.com');
     cy.get('#auth-password').type('password123');
     cy.get('button[type="submit"]').click();
 
     cy.wait('@loginReq');
+    cy.get('[role="alert"]').should('contain', 'Невірні дані');
   });
 });

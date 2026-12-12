@@ -1,4 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '../context/AuthContext';
 import { WeatherProvider } from '../context/WeatherContext';
 import ForecastPage from './ForecastPage';
 
@@ -55,11 +56,13 @@ describe('ForecastPage Component', () => {
 
   const mountForecast = () => {
     cy.mount(
-      <MemoryRouter>
-        <WeatherProvider>
-          <ForecastPage />
-        </WeatherProvider>
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <WeatherProvider>
+            <ForecastPage />
+          </WeatherProvider>
+        </MemoryRouter>
+      </AuthProvider>,
     );
   };
 
@@ -92,7 +95,8 @@ describe('ForecastPage Component', () => {
 
     cy.contains('button', '🤍').click();
     cy.wait('@addFavorite');
-    cy.contains('button', '❤️').should('be.visible').click();
+    cy.contains('button', '❤️').should('be.visible');
+    cy.contains('button', '❤️').click();
     cy.wait('@deleteFavorite');
     cy.contains('button', '🤍').should('be.visible');
   });

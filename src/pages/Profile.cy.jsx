@@ -1,4 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '../context/AuthContext';
 import { WeatherProvider } from '../context/WeatherContext';
 import Profile from './Profile';
 
@@ -38,7 +39,7 @@ describe('Profile Component', () => {
     cy.intercept('GET', '**/api/users/me', {
       statusCode: 200,
       body: mockUser,
-    });
+    }).as('getMe');
 
     cy.intercept('PUT', '**/api/users/me', (req) => {
       req.reply({
@@ -72,17 +73,19 @@ describe('Profile Component', () => {
 
   const mountProfile = () => {
     cy.mount(
-      <MemoryRouter>
-        <WeatherProvider>
-          <Profile />
-        </WeatherProvider>
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <WeatherProvider>
+            <Profile />
+          </WeatherProvider>
+        </MemoryRouter>
+      </AuthProvider>,
     );
   };
 
   it('відображає дані профілю та панель погоди', () => {
     mountProfile();
-    cy.wait(['@getWeather', '@getFavorites']);
+    cy.wait(['@getMe', '@getWeather', '@getFavorites']);
 
     cy.contains('Іван Тест').should('be.visible');
     cy.contains('ivan@example.com').should('be.visible');
@@ -93,7 +96,7 @@ describe('Profile Component', () => {
 
   it('перемикає одиниці температури з °C на °F', () => {
     mountProfile();
-    cy.wait(['@getWeather', '@getFavorites']);
+    cy.wait(['@getMe', '@getWeather', '@getFavorites']);
 
     cy.contains('20°C').should('be.visible');
     cy.contains('button', '°F').click();
@@ -102,19 +105,20 @@ describe('Profile Component', () => {
 
   it('додає місто до улюблених та видаляє його зі списку', () => {
     mountProfile();
-    cy.wait(['@getWeather', '@getFavorites']);
+    cy.wait(['@getMe', '@getWeather', '@getFavorites']);
 
     cy.get('button[title="Додати до улюблених"]').click();
     cy.wait('@addFavorite');
     cy.contains('Список улюблених міст порожній.').should('not.exist');
-    cy.get('button[title="Видалити зі списку"]').should('be.visible').click();
+    cy.get('button[title="Видалити зі списку"]').should('be.visible');
+    cy.get('button[title="Видалити зі списку"]').click();
     cy.wait('@deleteFavorite');
     cy.contains('Список улюблених міст порожній.').should('be.visible');
   });
 
   it('відображає картки сповіщень та налаштувань', () => {
     mountProfile();
-    cy.wait(['@getWeather', '@getFavorites']);
+    cy.wait(['@getMe', '@getWeather', '@getFavorites']);
 
     cy.contains('Дощ і мокрий сніг').should('be.visible').click();
     cy.contains('Сильний вітер').should('be.visible');

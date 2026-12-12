@@ -1,4 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '../context/AuthContext';
 import { WeatherProvider } from '../context/WeatherContext';
 import Home from './Home';
 
@@ -81,11 +82,13 @@ describe('Home Component', () => {
 
   const mountHome = () => {
     cy.mount(
-      <MemoryRouter>
-        <WeatherProvider>
-          <Home />
-        </WeatherProvider>
-      </MemoryRouter>
+      <AuthProvider>
+        <MemoryRouter>
+          <WeatherProvider>
+            <Home />
+          </WeatherProvider>
+        </MemoryRouter>
+      </AuthProvider>,
     );
   };
 

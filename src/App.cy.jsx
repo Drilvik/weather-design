@@ -1,5 +1,11 @@
 import App from './App';
 
+const mockUser = {
+  name: 'Іван Тест',
+  email: 'ivan@example.com',
+  badge: '★ Premium',
+};
+
 const mockWeatherData = {
   current_weather: {
     temperature: 20,
@@ -28,6 +34,16 @@ const mockWeatherData = {
 describe('App Routing', () => {
   beforeEach(() => {
     localStorage.clear();
+
+    cy.intercept('GET', '**/api/users/me', {
+      statusCode: 200,
+      body: mockUser,
+    }).as('getMe');
+
+    cy.intercept('GET', '**/api/favorites', {
+      statusCode: 200,
+      body: [],
+    }).as('getFavorites');
 
     cy.intercept('GET', '**/v1/forecast*', {
       statusCode: 200,
@@ -73,8 +89,9 @@ describe('App Routing', () => {
   });
 
   it('відкриває /profile для авторизованого користувача', () => {
+    localStorage.setItem('token', 'fake-jwt-token');
     localStorage.setItem('isAuth', 'true');
-    localStorage.setItem('user', JSON.stringify({ name: 'Іван Тест' }));
+    localStorage.setItem('user', JSON.stringify(mockUser));
 
     mountAtRoute('/profile');
     cy.wait('@getWeather');
