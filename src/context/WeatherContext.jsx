@@ -1,24 +1,22 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import { useAuth } from './AuthContext';
 
-const WeatherContext = createContext();
+const WeatherContext = createContext(null);
 
 const API_BASE_URL = 'http://localhost:5000/api';
 
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('token');
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+const DEFAULT_CITY = {
+  name: 'Ужгород',
+  country: 'Україна',
+  lat: 48.62,
+  lon: 22.28,
 };
-
 
 const getCityNameFromObj = (obj) => {
   if (!obj) return '';
   if (typeof obj === 'string') return obj;
   return obj.name || obj.cityName || obj.city || '';
 };
-
 
 const cleanCityName = (cityInput) => {
   const name = getCityNameFromObj(cityInput);
@@ -27,57 +25,81 @@ const cleanCityName = (cityInput) => {
 };
 
 export const WeatherProvider = ({ children }) => {
-  const [city, setCityState] = useState({
-    name: 'Ужгород',
-    country: 'Україна',
-    lat: 48.62,
-    lon: 22.28,
-  });
+  const { token, isAuthenticated, logout, updateUser } = useAuth();
 
+  const [city, setCityState] = useState(DEFAULT_CITY);
   const [favoriteCities, setFavoriteCities] = useState([]);
   const [tempUnit, setTempUnitState] = useState('C');
   const [windUnit, setWindUnitState] = useState('kmh');
   const [userProfile, setUserProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+
+  const getAuthHeaders = useCallback(
+    () => ({
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }),
+    [token]
+  );
+
+  const resetUserData = useCallback(() => {
+    setCityState(DEFAULT_CITY);
+    setFavoriteCities([]);
+    setTempUnitState('C');
+    setWindUnitState('kmh');
+    setUserProfile(null);
+  }, []);
 
   useEffect(() => {
-    async function loadInitialData() {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        setLoading(false);
-        return;
-      }
+    if (!isAuthenticated || !token) {
+      resetUserData();
+      setLoading(false);
+      return;
+    }
 
+    let isCancelled = false;
+
+    async function loadUserData() {
       try {
         setLoading(true);
+        const headers = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        };
 
-        const userRes = await fetch(`${API_BASE_URL}/users/me`, {
-          headers: getAuthHeaders(),
-        });
+        const [userRes, favRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/users/me`, { headers }),
+          fetch(`${API_BASE_URL}/favorites`, { headers }),
+        ]);
+
+        if (isCancelled) return;
+
+        if (userRes.status === 401 || favRes.status === 401) {
+          logout();
+          return;
+        }
 
         if (userRes.ok) {
           const userData = await userRes.json();
           setUserProfile(userData);
-          localStorage.setItem('user', JSON.stringify(userData));
+          updateUser(userData);
 
-          if (userData.tempUnit) setTempUnitState(userData.tempUnit);
-          if (userData.windUnit) setWindUnitState(userData.windUnit);
+          setTempUnitState(userData.tempUnit || 'C');
+          setWindUnitState(userData.windUnit || 'kmh');
 
-          if (userData.cityName && userData.lat && userData.lon) {
+          if (userData.cityName && userData.lat !== undefined && userData.lon !== undefined) {
             setCityState({
               name: String(userData.cityName).split(',')[0].trim(),
               country: userData.country || '',
               lat: Number(userData.lat),
               lon: Number(userData.lon),
             });
+          } else {
+            setCityState(DEFAULT_CITY);
           }
         } else {
           console.error('Помилка завантаження профілю:', userRes.status);
         }
-
-        const favRes = await fetch(`${API_BASE_URL}/favorites`, {
-          headers: getAuthHeaders(),
-        });
 
         if (favRes.ok) {
           const favData = await favRes.json();
@@ -88,22 +110,31 @@ export const WeatherProvider = ({ children }) => {
               }))
             : [];
           setFavoriteCities(normalizedFavs);
+        } else {
+          setFavoriteCities([]);
+          console.error('Помилка завантаження улюблених міст:', favRes.status);
         }
       } catch (err) {
-        console.error('Помилка завантаження даних:', err);
+        if (!isCancelled) {
+          console.error('Помилка завантаження даних:', err);
+        }
       } finally {
-        setLoading(false);
+        if (!isCancelled) {
+          setLoading(false);
+        }
       }
     }
 
-    loadInitialData();
-  }, []);
+    loadUserData();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [token, isAuthenticated, logout, resetUserData, updateUser]);
 
   const updateUserOnServer = async (updates) => {
-    const token = localStorage.getItem('token');
     if (!token) {
-      alert('Сесія не знайдена. Натисніть «Вийти» і увійдіть у свій акаунт знову.');
-      return null;
+      return { ok: false, message: 'Сесія не знайдена. Увійдіть у свій акаунт.' };
     }
 
     try {
@@ -113,20 +144,22 @@ export const WeatherProvider = ({ children }) => {
         body: JSON.stringify(updates),
       });
 
-      if (!res.ok) {
-        if (res.status === 401) {
-          alert('Термін сесії вийшов. Натисніть «Вийти» і увійдіть у свій акаунт заново.');
-        }
-        return null;
+      if (res.status === 401) {
+        logout();
+        return { ok: false, message: 'Термін сесії вийшов. Увійдіть у свій акаунт знову.' };
       }
 
-      const updatedUser = await res.json();
-      setUserProfile(updatedUser);
-      localStorage.setItem('user', JSON.stringify(updatedUser));
-      return updatedUser;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, message: data.message || 'Не вдалося оновити налаштування' };
+      }
+
+      setUserProfile(data);
+      updateUser(data);
+      return { ok: true, data };
     } catch (err) {
       console.error('Помилка оновлення профілю на сервері:', err);
-      return null;
+      return { ok: false, message: 'Помилка з’єднання із сервером' };
     }
   };
 
@@ -138,13 +171,13 @@ export const WeatherProvider = ({ children }) => {
     const formattedCity = {
       name: cityNameRaw.split(',')[0].trim(),
       country: newCity.country || '',
-      lat: Number(newCity.lat || newCity.latitude || 48.62),
-      lon: Number(newCity.lon || newCity.longitude || 22.28),
+      lat: Number(newCity.lat ?? newCity.latitude ?? DEFAULT_CITY.lat),
+      lon: Number(newCity.lon ?? newCity.longitude ?? DEFAULT_CITY.lon),
     };
 
     setCityState(formattedCity);
 
-    if (localStorage.getItem('token')) {
+    if (token) {
       await updateUserOnServer({
         cityName: formattedCity.name,
         country: formattedCity.country,
@@ -169,24 +202,21 @@ export const WeatherProvider = ({ children }) => {
     const targetName = rawName.split(',')[0].trim();
     if (isFavorite(targetName)) return;
 
-    const token = localStorage.getItem('token');
     if (!token) {
-      alert('Щоб зберігати улюблені міста, натисніть «Вийти» і увійдіть у свій акаунт.');
+      alert('Щоб зберігати улюблені міста, увійдіть у свій акаунт.');
       return;
     }
 
-    const tempId = Date.now().toString();
+    const tempId = `temp-${Date.now()}`;
     const newFavObj = {
       name: targetName,
       cityName: targetName,
       country: cityToAdd.country || '',
-      lat: String(cityToAdd.lat || cityToAdd.latitude || 0),
-      lon: String(cityToAdd.lon || cityToAdd.longitude || 0),
+      lat: String(cityToAdd.lat ?? cityToAdd.latitude ?? 0),
+      lon: String(cityToAdd.lon ?? cityToAdd.longitude ?? 0),
     };
 
-    const tempFav = { ...newFavObj, id: tempId };
-
-    setFavoriteCities((prev) => [...prev, tempFav]);
+    setFavoriteCities((prev) => [...prev, { ...newFavObj, id: tempId }]);
 
     try {
       const res = await fetch(`${API_BASE_URL}/favorites`, {
@@ -195,18 +225,26 @@ export const WeatherProvider = ({ children }) => {
         body: JSON.stringify(newFavObj),
       });
 
-      if (res.ok) {
-        const savedFav = await res.json();
-        const normalizedSaved = {
-          ...savedFav,
-          name: savedFav.name || savedFav.cityName || targetName,
-        };
-        setFavoriteCities((prev) =>
-          prev.map((item) => (item.id === tempId ? normalizedSaved : item))
-        );
-      } else {
-        setFavoriteCities((prev) => prev.filter((item) => item.id !== tempId));
+      if (res.status === 401) {
+        logout();
+        return;
       }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setFavoriteCities((prev) => prev.filter((item) => item.id !== tempId));
+        console.error('Не вдалося додати місто:', errData.message || res.status);
+        return;
+      }
+
+      const savedFav = await res.json();
+      const normalizedSaved = {
+        ...savedFav,
+        name: savedFav.name || savedFav.cityName || targetName,
+      };
+      setFavoriteCities((prev) =>
+        prev.map((item) => (item.id === tempId ? normalizedSaved : item))
+      );
     } catch (err) {
       setFavoriteCities((prev) => prev.filter((item) => item.id !== tempId));
       console.error('Помилка відправки в улюблені:', err);
@@ -219,22 +257,31 @@ export const WeatherProvider = ({ children }) => {
     const target = cleanCityName(cityName);
     if (!target) return;
 
+    const previousList = favoriteCities;
     const existing = favoriteCities.find((c) => cleanCityName(c) === target);
 
-   
-    setFavoriteCities((prev) =>
-      prev.filter((item) => cleanCityName(item) !== target)
-    );
+    setFavoriteCities((prev) => prev.filter((item) => cleanCityName(item) !== target));
 
-    if (existing && existing.id) {
-      try {
-        await fetch(`${API_BASE_URL}/favorites/${existing.id}`, {
-          method: 'DELETE',
-          headers: getAuthHeaders(),
-        });
-      } catch (err) {
-        console.error('Помилка видалення з улюблених:', err);
+    if (!existing?.id || String(existing.id).startsWith('temp-') || !token) return;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/favorites/${existing.id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+
+      if (res.status === 401) {
+        logout();
+        return;
       }
+
+      if (!res.ok) {
+        setFavoriteCities(previousList);
+        console.error('Не вдалося видалити місто на сервері:', res.status);
+      }
+    } catch (err) {
+      setFavoriteCities(previousList);
+      console.error('Помилка видалення з улюблених:', err);
     }
   };
 
@@ -249,24 +296,43 @@ export const WeatherProvider = ({ children }) => {
   };
 
   const setTempUnit = async (unit) => {
+    const prevUnit = tempUnit;
     setTempUnitState(unit);
-    await updateUserOnServer({ tempUnit: unit });
+    if (token) {
+      const result = await updateUserOnServer({ tempUnit: unit });
+      if (!result.ok) setTempUnitState(prevUnit);
+    }
   };
 
   const setWindUnit = async (unit) => {
+    const prevUnit = windUnit;
     setWindUnitState(unit);
-    await updateUserOnServer({ windUnit: unit });
+    if (token) {
+      const result = await updateUserOnServer({ windUnit: unit });
+      if (!result.ok) setWindUnitState(prevUnit);
+    }
   };
 
   const toggleNotification = async (key, currentValue) => {
     const updatedValue = !currentValue;
     setUserProfile((prev) => ({ ...(prev || {}), [key]: updatedValue }));
-    await updateUserOnServer({ [key]: updatedValue });
+    if (token) {
+      const result = await updateUserOnServer({ [key]: updatedValue });
+      if (!result.ok) {
+        setUserProfile((prev) => ({ ...(prev || {}), [key]: currentValue }));
+      }
+    }
   };
 
   const updateAvatar = async (base64Image) => {
+    const prevAvatar = userProfile?.avatar || '';
     setUserProfile((prev) => ({ ...(prev || {}), avatar: base64Image }));
-    await updateUserOnServer({ avatar: base64Image });
+    if (token) {
+      const result = await updateUserOnServer({ avatar: base64Image });
+      if (!result.ok) {
+        setUserProfile((prev) => ({ ...(prev || {}), avatar: prevAvatar }));
+      }
+    }
   };
 
   return (
@@ -295,4 +361,10 @@ export const WeatherProvider = ({ children }) => {
   );
 };
 
-export const useWeather = () => useContext(WeatherContext);
+export const useWeather = () => {
+  const context = useContext(WeatherContext);
+  if (!context) {
+    throw new Error('useWeather має використовуватися всередині WeatherProvider');
+  }
+  return context;
+};

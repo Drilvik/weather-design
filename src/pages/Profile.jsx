@@ -287,31 +287,21 @@ function WeatherPanel() {
 }
 
 function ProfileHeader() {
+  const { user } = useAuth();
   const { favoriteCities, userProfile, updateAvatar } = useWeather();
   const fileInputRef = useRef(null);
 
-  let storedUser = null;
-  try {
-    storedUser = JSON.parse(localStorage.getItem('user') || 'null');
-  } catch {
-    storedUser = null;
-  }
+  const activeUser = userProfile || user;
 
-  const username =
-    userProfile?.name ||
-    userProfile?.username ||
-    storedUser?.name ||
-    localStorage.getItem('username') ||
-    'Користувач';
-
-  const badge = userProfile?.badge || storedUser?.badge || localStorage.getItem('userBadge') || '★ Premium';
-  const email = userProfile?.email || storedUser?.email || '';
+  const username = activeUser?.name || activeUser?.username || 'Користувач';
+  const badge = activeUser?.badge || 'Premium';
+  const email = activeUser?.email || '';
   const location =
-    userProfile?.location ||
-    (userProfile?.cityName
-      ? `${userProfile.cityName}${userProfile.country ? `, ${userProfile.country}` : ''}`
+    activeUser?.location ||
+    (activeUser?.cityName
+      ? `${activeUser.cityName}${activeUser.country ? `, ${activeUser.country}` : ''}`
       : 'Ужгород, Україна');
-  const joinedYear = userProfile?.joinedYear || '2026';
+  const joinedYear = activeUser?.joinedYear || '2026';
 
   const initials = username
     .split(' ')
@@ -351,14 +341,14 @@ function ProfileHeader() {
         accept="image/*"
         style={{ display: 'none' }}
       />
-      <div 
-        className={styles.avatarWrap} 
-        onClick={handleAvatarClick} 
+      <div
+        className={styles.avatarWrap}
+        onClick={handleAvatarClick}
         style={{ cursor: 'pointer' }}
       >
-        {userProfile?.avatar ? (
+        {activeUser?.avatar ? (
           <img
-            src={userProfile.avatar}
+            src={activeUser.avatar}
             alt="Avatar"
             className={styles.avatar}
             style={{ objectFit: 'cover', display: 'block', padding: 0 }}
