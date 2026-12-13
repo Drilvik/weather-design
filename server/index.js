@@ -421,17 +421,63 @@ app.delete('/api/favorites/:id', authMiddleware, async (req, res) => {
   }
 });
 
+app.get('/', (req, res) => {
+  res.json({ status: 'ok', service: 'weathry-api' });
+});
+
+async function initDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT NOT NULL AUTO_INCREMENT,
+      name VARCHAR(100) NOT NULL,
+      email VARCHAR(255) NOT NULL,
+      password VARCHAR(255) NOT NULL,
+      badge VARCHAR(50) NOT NULL DEFAULT 'Premium',
+      temp_unit ENUM('C','F') NOT NULL DEFAULT 'C',
+      wind_unit ENUM('kmh','ms') NOT NULL DEFAULT 'kmh',
+      city_name VARCHAR(100) NOT NULL DEFAULT 'Ужгород',
+      country VARCHAR(100) NOT NULL DEFAULT 'Україна',
+      lat DECIMAL(9,6) NOT NULL DEFAULT 48.620000,
+      lon DECIMAL(9,6) NOT NULL DEFAULT 22.280000,
+      avatar MEDIUMTEXT,
+      notif_rain TINYINT(1) NOT NULL DEFAULT 1,
+      notif_wind TINYINT(1) NOT NULL DEFAULT 1,
+      notif_morning TINYINT(1) NOT NULL DEFAULT 1,
+      notif_uv TINYINT(1) NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY email (email)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS favorites (
+      id INT NOT NULL AUTO_INCREMENT,
+      user_id INT NOT NULL,
+      name VARCHAR(100) NOT NULL,
+      country VARCHAR(100) NOT NULL DEFAULT '',
+      lat DECIMAL(9,6) NOT NULL,
+      lon DECIMAL(9,6) NOT NULL,
+      created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY unique_user_city (user_id, name),
+      CONSTRAINT fk_favorites_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+}
+
 // Запуск сервера після перевірки підключення до MySQL
 async function startServer() {
   try {
     await pool.query('SELECT 1');
-    console.log('Підключення до MySQL (weathry_db) успішне');
+    await initDatabase();
+    console.log('Підключення до MySQL та перевірка таблиць успішні');
 
     app.listen(PORT, () => {
-      console.log(`Сервер успішно запущено на http://localhost:${PORT}`);
+      console.log(`Сервер успішно запущено на порті ${PORT}`);
     });
   } catch (err) {
-    console.error('Не вдалося підключитися до MySQL:', err.message);
+    console.error('Не вдалося підключитись до MySQL:', err.message);
     process.exit(1);
   }
 }
