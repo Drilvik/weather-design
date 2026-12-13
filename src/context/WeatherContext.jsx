@@ -3,7 +3,8 @@ import { useAuth } from './AuthContext';
 
 const WeatherContext = createContext(null);
 
-const API_BASE_URL = 'http://localhost:5000/api';
+const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+const API_BASE_URL = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`;
 
 const DEFAULT_CITY = {
   name: 'Ужгород',
